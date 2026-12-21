@@ -7,5 +7,8 @@ window.BARN_CONFIG = {
   TIMEZONE: 'America/Chicago',
   CONTACT_EMAIL: 'hello@thejesusbarn.org',
   WEBSITE: 'https://thejesusbarn.org',
-  PRIVACY_URL: 'https://thejesusbarn.org/privacy-policy.html'
+  PRIVACY_URL: 'https://thejesusbarn.org/privacy-policy.html',
+  // App Store / Google Play reviewers can't receive email codes, so this one address signs in with a password.
+  // Create it in Supabase → Authentication → Users → Add user (with a password). Leave '' to turn off.
+  REVIEW_EMAIL: 'appreview@thejesusbarn.org'
 };

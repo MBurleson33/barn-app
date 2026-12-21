@@ -1,6 +1,11 @@
-.DS_Store
 node_modules/
-
+www/
+.DS_Store
 # Apple private keys: never commit
 *.p8
 AuthKey_*
+# signing
+*.keystore
+*.jks
+android/app/google-services.json
+ios/App/App/GoogleService-Info.plist

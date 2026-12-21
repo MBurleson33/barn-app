@@ -19,6 +19,7 @@ const KIND_LABEL = { encouragement: 'Encouragement', prayer: 'Prayer request', p
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = (s, el = document) => el.querySelector(s);
 const enc = encodeURIComponent;
+const NATIVE = window.BarnNative?.isNative ? window.BarnNative : null; // iOS/Android app (www/native.js)
 const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
@@ -111,6 +112,7 @@ function saveSession(j) {
 function signOutLocal() {
   session = null; me = null; blocked = new Set();
   store.del('barn.session');
+  if (NATIVE) NATIVE.push.sync({ review: false }).catch(() => {}); // admin alerts stay with the admin
 }
 let refreshing = null;
 function refreshSession() {
@@ -153,27 +155,30 @@ const b64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).repl
 async function startOAuth(provider, { link = false } = {}) {
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
   const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
-  const back = location.origin + location.pathname;
+  const back = NATIVE ? NATIVE.authRedirect : location.origin + location.pathname;
   const q = `provider=${provider}&redirect_to=${encodeURIComponent(back)}&code_challenge=${challenge}&code_challenge_method=s256`;
   if (link) {
     // Linking: Supabase hands back the provider's address for the signed-in member
     const j = await authMe(`user/identities/authorize?${q}&skip_http_redirect=true`);
     if (!j.url) throw new Error('Could not start linking. Please try again.');
     store.set('barn.pkce', { verifier, provider, link: true, at: Date.now() });
-    location.href = j.url;
+    go(j.url);
     return;
   }
   store.set('barn.pkce', { verifier, provider, at: Date.now() });
-  location.href = `${BASE}/auth/v1/authorize?${q}`;
+  go(`${BASE}/auth/v1/authorize?${q}`);
 }
+// The apps open Google/Apple in the phone's own browser sheet (Google blocks sign-in inside apps' web views)
+function go(url) { if (NATIVE) NATIVE.openUrl(url); else location.href = url; }
 // Runs once at startup: finishes a Google/Apple sign-in, or reports why it failed.
-async function finishOAuth() {
-  const q = new URLSearchParams(location.search);
-  const h = new URLSearchParams(location.hash.replace(/^#\/?/, '').includes('error') ? location.hash.slice(1) : '');
+async function finishOAuth(from = location.href) {
+  const u = new URL(from);
+  const q = u.searchParams;
+  const h = new URLSearchParams(u.hash.replace(/^#\/?/, '').includes('error') ? u.hash.slice(1) : '');
   const code = q.get('code');
   const err = q.get('error_description') || q.get('error') || h.get('error_description') || h.get('error');
   if (!code && !err) return;
-  history.replaceState(null, '', location.pathname + '#/home'); // tidy the address bar
+  if (!NATIVE || from === location.href) history.replaceState(null, '', location.pathname + '#/home'); // tidy the address bar
   const pk = store.get('barn.pkce'); store.del('barn.pkce');
   if (err) { setTimeout(() => toast(friendly(err.replace(/\+/g, ' ')), true), 50); return; }
   if (!pk?.verifier) { setTimeout(() => toast('That sign-in link expired. Please try again.', true), 50); return; }
@@ -281,6 +286,7 @@ async function loadMe() {
   if (!me) throw new Error('Your profile is still being set up. Pull to refresh in a moment.');
   const b = await api(`blocks?blocker_id=eq.${me.id}&select=blocked_id`);
   blocked = new Set(b.map(x => x.blocked_id));
+  pushSync();
 }
 
 /* ---------- setup / sign in / onboarding ---------- */
@@ -298,7 +304,13 @@ function renderAuth() {
       <div class="eyebrow">Piedmont, Oklahoma</div>
       <h1>One Body. One Table. <span class="underline">All Welcome.</span></h1>
     </div>
-    ${s.sent ? `
+    ${s.password ? `
+    <form class="stack" data-form="password" novalidate>
+      <p class="muted" style="text-align:center">Reviewer sign-in for <b style="color:#fff">${esc(s.email)}</b>.</p>
+      <label class="f">Password<input class="input" type="password" name="password" autocomplete="current-password" required></label>
+      <button class="btn block" type="submit">Sign in</button>
+      <button type="button" class="link" data-act="auth-back">Different email</button>
+    </form>` : s.sent ? `
     <form class="stack" data-form="verify" novalidate>
       <p class="muted" style="text-align:center">We emailed a code to <b style="color:#fff">${esc(s.email)}</b>. Enter it below.</p>
       <label class="f"><span class="sr">Code</span>
@@ -419,6 +431,7 @@ const VIEWS = {
       <img class="hero" src="img/barn.jpg" alt="The Jesus Barn at dusk with string lights and open barn doors">
       <div class="page-head"><div class="eyebrow">Piedmont, Oklahoma · Est. 2026</div>
         <h1>One Body. One Table. <span class="underline">All Welcome.</span></h1></div>
+      ${pushCard()}
       <div class="section-label">NEXT GATHERING</div>
       ${evs.length ? eventCard(evs[0]) : `<div class="card dashed"><p class="muted">No gatherings on the calendar yet. Check back soon.</p></div>`}
       ${open.length ? `<div class="between"><div class="section-label">HANDS NEEDED</div><a class="link" href="#/serve">All shifts</a></div>${open.map(shiftRow).join('')}` : ''}
@@ -711,6 +724,7 @@ function profileSheet() {
       ${field('Town', 'town', { value: me.town, max: 40, ac: 'address-level2' })}
       ${field('Phone (only our team sees this)', 'phone', { type: 'tel', value: me.phone, max: 30, ac: 'tel', mode: 'tel' })}
       <button class="btn block" type="submit">Save</button></form>
+    ${pushSection()}
     <section class="stack linked" aria-label="Ways to sign in"><div class="eyebrow">Ways to sign in</div><div id="linkedList" class="muted">Loading…</div></section>
     ${blocked.size ? `<button class="btn ghost block" data-act="unblock-all">Unblock ${plural(blocked.size, 'person', 'people')}</button>` : ''}
     <div class="stack" style="gap:2px">
@@ -793,9 +807,63 @@ function confirmTap(el, label) {
   return false;
 }
 
+/* ---------- push notifications (apps only) ---------- */
+const PUSH_TOPICS = [
+  ['gatherings', 'New gatherings', 'When something new is added to the calendar'],
+  ['needs', 'Neighbors in need', 'When a need is shared that people can help with'],
+  ['news', 'Barn news', 'Announcements from the Barn team'],
+];
+const ADMIN_TOPIC = ['review', 'Waiting for review (admins)', 'New wall posts and needs to approve'];
+function pushPrefs() {
+  const p = store.get('barn.push') || {};
+  const out = { on: !!p.on };
+  for (const [k] of PUSH_TOPICS) out[k] = p[k] !== false;
+  out.review = !!me?.is_admin && p.review !== false;
+  return out;
+}
+async function pushSync() {
+  if (!NATIVE) return;
+  const p = pushPrefs();
+  if (!p.on) return;
+  const topics = {};
+  for (const [k] of [...PUSH_TOPICS, ADMIN_TOPIC]) topics[k] = !!p[k];
+  if (!me) delete topics.review; // don't drop admin alerts before we know who's signed in
+  try { await NATIVE.push.sync(topics); } catch { /* try again next start */ }
+}
+async function pushEnable() {
+  const ok = await NATIVE.push.enable();
+  if (!ok) throw new Error('Notifications are turned off for this app. You can turn them on in your phone’s Settings.');
+  store.set('barn.push', { ...(store.get('barn.push') || {}), on: true, asked: true });
+  await pushSync();
+}
+function pushSection() {
+  if (!NATIVE) return '';
+  const p = pushPrefs();
+  const rows = [...PUSH_TOPICS, ...(me?.is_admin ? [ADMIN_TOPIC] : [])];
+  return `<section class="stack" aria-label="Notifications"><div class="eyebrow">Notifications</div>
+    ${p.on ? rows.map(([k, label, hint]) => `<label class="check push-row"><input type="checkbox" data-push="${k}" ${p[k] ? 'checked' : ''}>
+      <span><b>${esc(label)}</b><br><span class="muted" style="font-size:13px">${esc(hint)}</span></span></label>`).join('')
+      : `<p class="muted">Get a heads-up about new gatherings and neighbors in need.</p><button class="btn ghost block" data-act="push-on">Turn on notifications</button>`}
+  </section>`;
+}
+function pushCard() {
+  if (!NATIVE) return '';
+  const p = store.get('barn.push') || {};
+  if (p.on || p.asked) return '';
+  return `<div class="card push-card"><div class="between" style="align-items:flex-start;gap:12px"><div>
+      <b>Stay in the loop?</b><p class="muted" style="margin:4px 0 0">We'll let you know about new gatherings and neighbors who need a hand. No spam, ever.</p></div></div>
+    <div class="row" style="gap:8px;margin-top:12px"><button class="btn" data-act="push-on">Turn on</button><button class="btn ghost" data-act="push-later">Not now</button></div></div>`;
+}
+
 const ACT = {
   reload: () => location.reload(),
-  'auth-back': () => { authStep.sent = false; renderAuth(); },
+  async 'push-on'(el) {
+    el.disabled = true;
+    try { await pushEnable(); toast('Notifications are on.'); } finally { el.disabled = false; }
+    if (document.querySelector('.scrim')) profileSheet(); else refresh();
+  },
+  'push-later'() { store.set('barn.push', { ...(store.get('barn.push') || {}), asked: true }); refresh(); },
+  'auth-back': () => { authStep.sent = false; authStep.password = false; renderAuth(); },
   async oauth(el) { el.disabled = true; el.textContent = 'Opening ' + PROVIDERS[el.dataset.provider] + '…'; await startOAuth(el.dataset.provider); },
   async 'auth-resend'() { await authReq('otp', { email: authStep.email, create_user: true }); toast('New code sent.'); },
   tab: el => { ui[el.dataset.view] = el.dataset.val; refresh(); },
@@ -898,9 +966,16 @@ const FORM = {
   async 'send-code'(f) {
     need(f, ['email']);
     authStep.email = val(f, 'email').toLowerCase();
+    if (CFG.REVIEW_EMAIL && authStep.email === CFG.REVIEW_EMAIL.toLowerCase()) { authStep.password = true; renderAuth(); return; }
     await authReq('otp', { email: authStep.email, create_user: true });
     authStep.sent = true; renderAuth();
     setTimeout(() => $('.code-input')?.focus(), 50);
+  },
+  async password(f) {
+    const j = await authReq('token?grant_type=password', { email: authStep.email, password: f.password.value });
+    saveSession(j); authStep = { email: '', sent: false }; me = null;
+    if (!location.hash) location.hash = '#/home';
+    render();
   },
   async verify(f) {
     const token = val(f, 'code').replace(/\D/g, '');
@@ -1020,6 +1095,11 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   const t = e.target;
+  if (t.matches('[data-push]')) {
+    store.set('barn.push', { ...(store.get('barn.push') || {}), [t.dataset.push]: t.checked });
+    pushSync();
+    return;
+  }
   if (t.matches('[data-kind]')) {
     ui.kind = t.value;
     t.closest('.chips').querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.contains(t)));
@@ -1028,8 +1108,23 @@ document.addEventListener('change', e => {
 window.addEventListener('hashchange', () => { closeSheet(); render(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && session && me) refresh(); });
 
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+if (!NATIVE && 'serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 finishOAuth().finally(render);
+
+/* ---------- iOS/Android extras ---------- */
+if (NATIVE) {
+  document.documentElement.classList.add('native', 'native-' + NATIVE.platform);
+  NATIVE.onAuthReturn(url => finishOAuth(url).finally(() => { closeSheet(); render(); }));
+  NATIVE.push.onTap(route => { location.hash = route; });
+  document.addEventListener('barn:back', closeSheet);
+  // Web links open in the in-app browser sheet instead of replacing the app
+  document.addEventListener('click', e => {
+    const a = e.target.closest?.('a[href]');
+    if (!a) return;
+    const href = a.getAttribute('href');
+    if (/^https?:\/\//i.test(href)) { e.preventDefault(); NATIVE.openUrl(href); }
+  }, true);
+}
 })();

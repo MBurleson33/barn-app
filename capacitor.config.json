@@ -1,0 +1,13 @@
+{
+  "appId": "org.thejesusbarn.app",
+  "appName": "The Jesus Barn",
+  "webDir": "www",
+  "backgroundColor": "#0A0A0A",
+  "ios": { "contentInset": "never", "scheme": "The Jesus Barn" },
+  "android": { "allowMixedContent": false },
+  "plugins": {
+    "SplashScreen": { "launchShowDuration": 800, "backgroundColor": "#0A0A0A", "showSpinner": false, "launchAutoHide": true },
+    "StatusBar": { "style": "DARK", "backgroundColor": "#0A0A0A", "overlaysWebView": false },
+    "FirebaseMessaging": { "presentationOptions": ["badge", "sound", "alert"] }
+  }
+}

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">The Jesus Barn</string>
+    <string name="title_activity_main">The Jesus Barn</string>
+    <string name="package_name">org.thejesusbarn.app</string>
+    <string name="custom_url_scheme">org.thejesusbarn.app</string>
+</resources>

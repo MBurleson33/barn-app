@@ -128,3 +128,15 @@ Tested against a local copy of the schema, using real PostgreSQL and PostgREST:
   - account deletion
 
 It hasn't been run against a live Supabase project yet. Steps 1–6 above are that first live test.
+
+## Phone apps (App Store + Google Play)
+
+The same app is wrapped with [Capacitor](https://capacitorjs.com) as `org.thejesusbarn.app`, published under Treetop Business Solutions, LLC.
+
+- `npm run build` copies the app into `www/` and adds `native.js` (the bridge in `native/native.js`). The website keeps serving the repo root, untouched.
+- `npm run sync` = build + copy into `android/` and `ios/`.
+- Sign-in with Google/Apple opens in the phone's browser sheet and comes back to `org.thejesusbarn.app://auth` (add that to Supabase → Authentication → URL Configuration → Redirect URLs).
+- Notifications use Firebase Cloud Messaging topics: `gatherings`, `needs`, `news`, `review` (admins). `supabase/push.sql` makes the database call `https://thejesusbarn.org/api/push`; admins can also send one from admin.thejesusbarn.org → Announcement.
+- Store reviewers sign in with `REVIEW_EMAIL` in `config.js` using a password (they can't get email codes).
+- Builds run on GitHub (no Mac needed): Actions → **iOS build** (uploads to TestFlight) and **Android build** (uploads to Play internal testing). Secrets they need: `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`, `GOOGLE_SERVICE_INFO_PLIST`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `GOOGLE_SERVICES_JSON`, `PLAY_SERVICE_ACCOUNT_JSON`.
+- Firebase config files, keys and the upload keystore are never committed (see `.gitignore`).

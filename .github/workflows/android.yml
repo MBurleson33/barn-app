@@ -1,0 +1,87 @@
+# Builds the signed Android app (.aab) and sends it to Google Play internal testing.
+# Run it from GitHub → Actions → "Android build" → Run workflow.
+name: Android build
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version people see (e.g. 1.0.1)'
+        default: '1.0'
+        required: true
+      upload:
+        description: 'Send to Google Play internal testing'
+        type: boolean
+        default: true
+      release_status:
+        description: 'Use "draft" until the app has been published once, then "completed"'
+        type: choice
+        options: [draft, completed]
+        default: draft
+
+concurrency: { group: android, cancel-in-progress: false }
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      VERSION_CODE: ${{ github.run_number }}
+      VERSION_NAME: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+
+      - name: Check secrets are set
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KSP: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          GS: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          missing=""
+          [ -z "$KS" ] && missing="$missing ANDROID_KEYSTORE_BASE64"
+          [ -z "$KSP" ] && missing="$missing ANDROID_KEYSTORE_PASSWORD"
+          [ -z "$GS" ] && missing="$missing GOOGLE_SERVICES_JSON"
+          if [ -n "$missing" ]; then echo "::error::Add these repository secrets first:$missing"; exit 1; fi
+
+      - name: Install and build the web app
+        run: npm ci && npm run build && npx cap sync android
+
+      - name: Add Firebase config and the upload key
+        env:
+          GS: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          printf '%s' "$GS" > android/app/google-services.json
+          echo "$KS" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+
+      - name: Build signed bundle
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: upload
+        run: chmod +x gradlew && ./gradlew --no-daemon bundleRelease
+
+      - name: Keep the .aab (for the very first manual upload)
+        uses: actions/upload-artifact@v4
+        with:
+          name: jesus-barn-${{ inputs.version }}-${{ github.run_number }}
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          retention-days: 7
+
+      - name: Upload to Google Play (internal testing)
+        if: ${{ inputs.upload }}
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: org.thejesusbarn.app
+          releaseFiles: android/app/build/outputs/bundle/release/app-release.aab
+          track: internal
+          status: ${{ inputs.release_status }}
+
+      - name: Clean up the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.jks" android/app/google-services.json
