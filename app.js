@@ -47,6 +47,7 @@ const fromLocalInput = v => new Date(v).toISOString();
 const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + 's')}`;
 
 const I = {
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
   home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
   events: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   care: '<path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/>',
@@ -140,14 +141,30 @@ async function loadProviders() {
   } catch { enabledProviders = []; }
   return enabledProviders;
 }
+// Calls to Supabase Auth as the signed-in member (used for linked sign-in methods)
+async function authMe(path, { method = 'GET' } = {}) {
+  await fresh();
+  const r = await fetch(`${BASE}/auth/v1/${path}`, { method, headers: { apikey: KEY, Authorization: `Bearer ${session.access_token}` } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(friendly(j.msg || j.error_description || j.message || `Something went wrong (${r.status})`));
+  return j;
+}
 const b64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-async function startOAuth(provider) {
+async function startOAuth(provider, { link = false } = {}) {
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
   const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
-  store.set('barn.pkce', { verifier, provider, at: Date.now() });
   const back = location.origin + location.pathname;
-  location.href = `${BASE}/auth/v1/authorize?provider=${provider}&redirect_to=${encodeURIComponent(back)}` +
-    `&code_challenge=${challenge}&code_challenge_method=s256`;
+  const q = `provider=${provider}&redirect_to=${encodeURIComponent(back)}&code_challenge=${challenge}&code_challenge_method=s256`;
+  if (link) {
+    // Linking: Supabase hands back the provider's address for the signed-in member
+    const j = await authMe(`user/identities/authorize?${q}&skip_http_redirect=true`);
+    if (!j.url) throw new Error('Could not start linking. Please try again.');
+    store.set('barn.pkce', { verifier, provider, link: true, at: Date.now() });
+    location.href = j.url;
+    return;
+  }
+  store.set('barn.pkce', { verifier, provider, at: Date.now() });
+  location.href = `${BASE}/auth/v1/authorize?${q}`;
 }
 // Runs once at startup: finishes a Google/Apple sign-in, or reports why it failed.
 async function finishOAuth() {
@@ -163,6 +180,7 @@ async function finishOAuth() {
   try {
     const j = await authReq('token?grant_type=pkce', { auth_code: code, code_verifier: pk.verifier });
     saveSession(j); me = null;
+    if (pk.link) setTimeout(() => toast(`${PROVIDERS[pk.provider] || 'That account'} is now linked. You can sign in with it anytime.`), 50);
   } catch (e) { setTimeout(() => toast(e.message, true), 50); }
 }
 const PROVIDER_ICON = {
@@ -178,6 +196,9 @@ function friendly(m) {
   if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return 'No connection. Check your internet and try again.';
   if (/rate limit|too many/i.test(m)) return 'Too many tries. Please wait a minute and try again.';
   if (/token.*(expired|invalid)|otp/i.test(m)) return 'That code didn’t work. Check it or send a new one.';
+  if (/already (linked|exists)|identity_already_exists/i.test(m)) return 'That account is already used by a different Barn account. Sign in with it, delete that account from Profile, then link it here.';
+  if (/manual linking/i.test(m)) return 'Linking isn’t switched on yet. Ask an admin to enable it.';
+  if (/single identity|last identity|at least one/i.test(m)) return 'You need at least one way to sign in, so this one can’t be removed.';
   return m.replace(/^.*?ERROR:\s*/, '');
 }
 async function api(path, { method = 'GET', body, prefer, retry = true } = {}) {
@@ -690,6 +711,7 @@ function profileSheet() {
       ${field('Town', 'town', { value: me.town, max: 40, ac: 'address-level2' })}
       ${field('Phone (only our team sees this)', 'phone', { type: 'tel', value: me.phone, max: 30, ac: 'tel', mode: 'tel' })}
       <button class="btn block" type="submit">Save</button></form>
+    <section class="stack linked" aria-label="Ways to sign in"><div class="eyebrow">Ways to sign in</div><div id="linkedList" class="muted">Loading…</div></section>
     ${blocked.size ? `<button class="btn ghost block" data-act="unblock-all">Unblock ${plural(blocked.size, 'person', 'people')}</button>` : ''}
     <div class="stack" style="gap:2px">
       <a class="link" style="text-align:left;display:flex;align-items:center" href="mailto:${esc(CFG.CONTACT_EMAIL)}">Contact the Barn</a>
@@ -697,6 +719,28 @@ function profileSheet() {
       <button class="link" style="text-align:left" data-act="signout">Sign out</button>
       <button class="link" style="text-align:left;color:var(--redtext)" data-act="delete-account">Delete my account</button>
     </div>`, 'Profile');
+  renderLinked();
+}
+async function renderLinked() {
+  const el = document.getElementById('linkedList');
+  if (!el) return;
+  try {
+    const [u, providers] = await Promise.all([authMe('user'), loadProviders()]);
+    const ids = u.identities || [];
+    const rows = [];
+    const emailId = ids.find(i => i.provider === 'email');
+    rows.push(`<div class="link-row"><span class="link-ic">${icon('mail', 18)}</span><div class="grow"><b>Email code</b><div class="muted sm">${esc(u.email || '')}</div></div><span class="pill">Always on</span></div>`);
+    for (const p of Object.keys(PROVIDERS)) {
+      const idn = ids.find(i => i.provider === p);
+      if (!idn && !providers.includes(p)) continue;
+      const who = idn?.identity_data?.email || idn?.email || '';
+      rows.push(`<div class="link-row"><span class="link-ic">${PROVIDER_ICON[p]}</span><div class="grow"><b>${PROVIDERS[p]}</b><div class="muted sm">${idn ? 'Linked' + (who && who !== u.email ? ' · ' + esc(who) : '') : 'Not linked'}</div></div>${
+        idn ? (ids.length > 1 ? `<button class="btn ghost sm" data-act="unlink" data-id="${esc(idn.identity_id)}" data-provider="${p}">Unlink</button>` : '')
+            : `<button class="btn sm" data-act="link" data-provider="${p}">Link</button>`}</div>`);
+    }
+    el.classList.remove('muted');
+    el.innerHTML = rows.join('') + `<p class="hint">Linked accounts all open this same profile.${emailId ? '' : ' A code sent to your email always works too.'}</p>`;
+  } catch (e) { el.textContent = e.message; }
 }
 
 function eventSheet(id) {
@@ -756,6 +800,12 @@ const ACT = {
   async 'auth-resend'() { await authReq('otp', { email: authStep.email, create_user: true }); toast('New code sent.'); },
   tab: el => { ui[el.dataset.view] = el.dataset.val; refresh(); },
   profile: () => profileSheet(),
+  async link(el) { el.disabled = true; el.textContent = 'Opening…'; try { await startOAuth(el.dataset.provider, { link: true }); } catch (e) { el.disabled = false; el.textContent = 'Link'; throw e; } },
+  async unlink(el) {
+    if (!confirmTap(el, 'Tap to unlink')) return;
+    await authMe(`user/identities/${encodeURIComponent(el.dataset.id)}`, { method: 'DELETE' });
+    toast(`${PROVIDERS[el.dataset.provider]} unlinked.`); renderLinked();
+  },
   async signout() {
     signOutLocal(); closeSheet(); location.hash = '#/home'; render();
   },
