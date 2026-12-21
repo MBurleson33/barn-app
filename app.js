@@ -294,6 +294,10 @@ function renderAuth() {
       <button class="btn block" type="submit">Email me a code</button>
       <p class="hint" style="text-align:center">No password needed. We'll send a code each time you sign in on a new device.</p>
     </form>`}
+    <footer class="auth-foot">
+      <p>The Jesus Barn app: gatherings, prayer, needs and serving for our community in Piedmont, Oklahoma.</p>
+      <p><a href="${esc(CFG.PRIVACY_URL || 'https://thejesusbarn.org/privacy-policy.html')}" target="_blank" rel="noopener">Privacy Policy</a> · <a href="${esc(CFG.WEBSITE || 'https://thejesusbarn.org')}" target="_blank" rel="noopener">thejesusbarn.org</a></p>
+    </footer>
   </div>`;
 }
 function renderOnboard() {
