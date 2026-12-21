@@ -1,0 +1,6 @@
+{
+  "installCommand": "true",
+  "buildCommand": "rm -rf dist && mkdir dist && cp -r index.html app.js config.js sw.js manifest.webmanifest img dist/",
+  "outputDirectory": "dist",
+  "framework": null
+}
