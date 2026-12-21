@@ -83,6 +83,35 @@ Use her actual email, and do the same for yourself. An **ADMIN** button then app
 - **Email alerts to hello@thejesusbarn.org** for new posts, nominations and volunteers. The current site's Apps Script sends these. Set this up with a Supabase Database Webhook or Edge Function when you move the website over.
 - **Website switchover.** The site's wall, needs, volunteer and contact forms can write to these same tables later. The schema already accepts submissions from people who aren't signed in.
 
+## Google and Apple sign-in (optional)
+
+The sign-in screen asks Supabase which providers are turned on and shows a button for each. Nothing changes in the code to add one. Email codes keep working either way.
+
+Supabase callback URL (used in both setups below):
+`https://bdaksgisyqxwclkqfimv.supabase.co/auth/v1/callback`
+
+### Google
+1. **console.cloud.google.com:** create a project called *Jesus Barn App*.
+2. **APIs & Services → OAuth consent screen:** choose *External*, app name *The Jesus Barn*, support email hello@thejesusbarn.org, and authorized domain `thejesusbarn.org`. Then **Publish app**.
+3. **Credentials → Create credentials → OAuth client ID:** choose *Web application*.
+   - Authorized JavaScript origins: `https://app.thejesusbarn.org`
+   - Authorized redirect URIs: the Supabase callback URL above
+4. Copy the **Client ID** and **Client Secret** into **Supabase → Authentication → Sign In / Providers → Google**, and turn it on.
+
+### Apple (Treetop Business Solutions developer account)
+1. **developer.apple.com → Certificates, IDs & Profiles → Identifiers → +**, then **Services IDs**.
+   - Description: *The Jesus Barn sign-in*. Identifier: `org.thejesusbarn.app.signin`.
+   - Turn on **Sign in with Apple → Configure**. Primary App ID: any of your App IDs (create one if asked). Domain: `bdaksgisyqxwclkqfimv.supabase.co`. Return URL: the Supabase callback URL.
+2. **Keys → +**, name *Barn Sign in with Apple*, and tick **Sign in with Apple** (Configure: the same App ID). Download the **.p8** file and keep it somewhere safe; you need it every 6 months.
+3. Make the secret key:
+   `node tools/apple-secret.mjs ~/Downloads/AuthKey_XXXX.p8 7QD66T6W9F <KEY_ID> org.thejesusbarn.app.signin`
+4. **Supabase → Sign In / Providers → Apple:** turn it on.
+   - Client IDs: `org.thejesusbarn.app.signin`
+   - Secret Key (for OAuth): the output from step 3
+5. **Set a calendar reminder for 5 months from now.** Apple's secret key lasts at most 6 months. When it expires, the Apple button stops working without any warning. Rerun step 3 and paste the new key.
+
+Apple's web sign-in doesn't share people's names, so Apple users type their first name once, the same as email-code users. Google sign-ins fill in the name automatically.
+
 ## Testing done
 Tested against a local copy of the schema, using real PostgreSQL and PostgREST:
 - **Security rules**, checked as an anonymous visitor, a member and an admin.
