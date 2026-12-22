@@ -2,7 +2,7 @@
 // without bumping a cache version. Falls back to the cached copy when offline.
 // Supabase requests are never cached.
 const CACHE = 'barn-shell';
-const SHELL = ['./', './index.html', './app.js', './config.js', './manifest.webmanifest',
+const SHELL = ['./', './index.html', './app.js', './config.js', './native.js', './manifest.webmanifest',
   './img/logo.png', './img/barn.jpg', './img/icon-192.png'];
 
 self.addEventListener('install', e => {

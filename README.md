@@ -133,7 +133,8 @@ It hasn't been run against a live Supabase project yet. Steps 1–6 above are th
 
 The same app is wrapped with [Capacitor](https://capacitorjs.com) as `org.thejesusbarn.app`, published under Treetop Business Solutions, LLC.
 
-- `npm run build` copies the app into `www/` and adds `native.js` (the bridge in `native/native.js`). The website keeps serving the repo root, untouched.
+- The apps load the live site **app.thejesusbarn.org**, so changes to `app.js`, `index.html` or `config.js` reach phones with a normal push: no store build. Only changes to `native/`, `capacitor.config.json`, plugins, icons or `android/`/`ios/` need new builds.
+- `npm run build` makes `www/` (what Vercel serves): the app files, `native.js` (the plugin bridge from `native/native.js`) and `offline.html`, which the apps show with no connection.
 - `npm run sync` = build + copy into `android/` and `ios/`.
 - Sign-in with Google/Apple opens in the phone's browser sheet and comes back to `org.thejesusbarn.app://auth` (add that to Supabase → Authentication → URL Configuration → Redirect URLs).
 - Notifications use Firebase Cloud Messaging topics: `gatherings`, `needs`, `news`, `review` (admins). `supabase/push.sql` makes the database call `https://thejesusbarn.org/api/push`; admins can also send one from admin.thejesusbarn.org → Announcement.

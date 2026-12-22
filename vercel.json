@@ -1,6 +1,6 @@
 {
-  "installCommand": "true",
-  "buildCommand": "rm -rf dist && mkdir dist && cp -r index.html app.js config.js sw.js manifest.webmanifest img dist/",
-  "outputDirectory": "dist",
+  "installCommand": "npm ci --no-audit --no-fund",
+  "buildCommand": "node tools/build-www.mjs",
+  "outputDirectory": "www",
   "framework": null
 }
