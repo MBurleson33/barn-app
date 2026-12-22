@@ -8,12 +8,17 @@ on:
         description: 'Version people see (e.g. 1.0.1)'
         default: '1.0'
         required: true
+      runner:
+        description: 'GitHub Mac to use (try Intel if the build sits waiting for a runner)'
+        type: choice
+        options: [macos-26, macos-26-intel]
+        default: macos-26
 
 concurrency: { group: ios, cancel-in-progress: false }
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 60
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
