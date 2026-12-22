@@ -25,6 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
+      HAS_PLAY_KEY: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
       VERSION_CODE: ${{ github.run_number }}
       VERSION_NAME: ${{ inputs.version }}
     steps:
@@ -73,7 +74,7 @@ jobs:
           retention-days: 7
 
       - name: Upload to Google Play (internal testing)
-        if: ${{ inputs.upload }}
+        if: ${{ inputs.upload && env.HAS_PLAY_KEY == 'true' }}
         uses: r0adkll/upload-google-play@v1
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
@@ -81,6 +82,10 @@ jobs:
           releaseFiles: android/app/build/outputs/bundle/release/app-release.aab
           track: internal
           status: ${{ inputs.release_status }}
+
+      - name: Note when the upload was skipped
+        if: ${{ inputs.upload && env.HAS_PLAY_KEY != 'true' }}
+        run: echo "::notice::Not uploaded to Google Play yet (no PLAY_SERVICE_ACCOUNT_JSON secret). Download the .aab from this run's Artifacts and upload it in Play Console."
 
       - name: Clean up the key
         if: always()
